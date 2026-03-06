@@ -1,0 +1,76 @@
+FROM debian:bookworm-slim AS base
+
+# Install build tools and dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake gcc g++ make pkg-config git ca-certificates \
+    libmbedtls-dev openssl python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Clone open62541 v1.5.2
+WORKDIR /opt
+RUN git clone --branch v1.5.2 --depth 1 https://github.com/open62541/open62541.git
+
+# Build open62541 as shared lib with all features
+RUN mkdir -p /opt/open62541/build
+WORKDIR /opt/open62541/build
+RUN cmake .. \
+    -DUA_ENABLE_SUBSCRIPTIONS=ON \
+    -DUA_ENABLE_METHODCALLS=ON \
+    -DUA_ENABLE_NODEMANAGEMENT=ON \
+    -DUA_ENABLE_DISCOVERY=ON \
+    -DUA_ENABLE_ENCRYPTION=MBEDTLS \
+    -DUA_ENABLE_PUBSUB=ON \
+    -DUA_ENABLE_PUBSUB_INFORMATIONMODEL=ON \
+    -DUA_BUILD_EXAMPLES=ON \
+    -DBUILD_SHARED_LIBS=ON \
+    -DCMAKE_INSTALL_PREFIX=/usr/local \
+    && make -j$(nproc) \
+    && make install \
+    && ldconfig
+
+# Generate self-signed certificates for server_ctt
+RUN mkdir -p /opt/certs && \
+    openssl req -x509 -newkey rsa:2048 -keyout /opt/certs/server_key.pem \
+      -out /opt/certs/server_cert.pem -days 3650 -nodes \
+      -subj "/CN=open62541Server/O=open62541" \
+      -addext "subjectAltName=URI:urn:open62541.server.application" && \
+    openssl x509 -in /opt/certs/server_cert.pem -outform der -out /opt/certs/server_cert.der && \
+    openssl rsa -in /opt/certs/server_key.pem -outform der -traditional -out /opt/certs/server_key.der
+
+# Generate client certificate for encrypted interop tests (IT1)
+RUN openssl req -x509 -newkey rsa:2048 -keyout /opt/certs/client_key.pem \
+      -out /opt/certs/client_cert.pem -days 3650 -nodes \
+      -subj "/CN=ExOpcuaClient/O=ExOpcua" \
+      -addext "subjectAltName=URI:urn:ex_opcua:client" && \
+    openssl x509 -in /opt/certs/client_cert.pem -outform der -out /opt/certs/client_cert.der && \
+    openssl rsa -in /opt/certs/client_key.pem -outform der -traditional -out /opt/certs/client_key.der
+
+# Generate a test server certificate for the Elixir server (used in encrypted reverse-interop tests)
+# The open62541 client will trust this cert when connecting to our server
+RUN openssl req -x509 -newkey rsa:2048 -keyout /opt/certs/elixir_server_key.pem \
+      -out /opt/certs/elixir_server_cert.pem -days 3650 -nodes \
+      -subj "/CN=ExOpcuaServer/O=ExOpcua" \
+      -addext "subjectAltName=URI:urn:ex_opcua:interop_server" && \
+    openssl x509 -in /opt/certs/elixir_server_cert.pem -outform der -out /opt/certs/elixir_server_cert.der && \
+    openssl rsa -in /opt/certs/elixir_server_key.pem -outform der -traditional -out /opt/certs/elixir_server_key.der
+
+# Trust list: server_ctt trusts the pre-generated client cert
+RUN mkdir -p /opt/trustlist && cp /opt/certs/client_cert.der /opt/trustlist/
+
+# Compile the interop client
+COPY interop_client.c /opt/interop_client.c
+RUN gcc -o /usr/local/bin/interop_client /opt/interop_client.c \
+    -I/usr/local/include \
+    -L/usr/local/lib -Wl,-rpath,/usr/local/lib \
+    -lopen62541 -lpthread -lmbedtls -lmbedx509 -lmbedcrypto \
+    && chmod +x /usr/local/bin/interop_client
+
+# Compile the PubSub interop helper
+COPY pubsub_interop.c /opt/pubsub_interop.c
+RUN gcc -o /usr/local/bin/pubsub_interop /opt/pubsub_interop.c \
+    -I/usr/local/include \
+    -L/usr/local/lib -Wl,-rpath,/usr/local/lib \
+    -lopen62541 -lpthread \
+    && chmod +x /usr/local/bin/pubsub_interop
+
+ENV LD_LIBRARY_PATH=/usr/local/lib
