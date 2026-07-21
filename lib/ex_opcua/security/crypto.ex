@@ -58,13 +58,13 @@ defmodule ExOpcua.Security.Crypto do
     # Client keys: secret=ServerNonce, seed=ClientNonce
     client_material = p_sha256(server_nonce, client_nonce, total)
 
-    <<c_sig::binary-size(sig_bytes), c_enc::binary-size(enc_bytes), c_iv::binary-size(iv_bytes)>> =
+    <<c_sig::binary-size(^sig_bytes), c_enc::binary-size(^enc_bytes), c_iv::binary-size(^iv_bytes)>> =
       client_material
 
     # Server keys: secret=ClientNonce, seed=ServerNonce
     server_material = p_sha256(client_nonce, server_nonce, total)
 
-    <<s_sig::binary-size(sig_bytes), s_enc::binary-size(enc_bytes), s_iv::binary-size(iv_bytes)>> =
+    <<s_sig::binary-size(^sig_bytes), s_enc::binary-size(^enc_bytes), s_iv::binary-size(^iv_bytes)>> =
       server_material
 
     %{
@@ -229,7 +229,7 @@ defmodule ExOpcua.Security.Crypto do
   end
 
   defp parse_der_integer(<<0x02, len, data::binary>>) do
-    <<int_bytes::binary-size(len), rest::binary>> = data
+    <<int_bytes::binary-size(^len), rest::binary>> = data
     # Strip leading zero byte if present (DER sign padding)
     int = :binary.decode_unsigned(int_bytes)
     {int, rest}
@@ -237,7 +237,7 @@ defmodule ExOpcua.Security.Crypto do
 
   # Convert raw r || s to DER-encoded ECDSA signature
   defp ecdsa_raw_to_der(raw_sig, coord_size) do
-    <<r_bytes::binary-size(coord_size), s_bytes::binary-size(coord_size)>> = raw_sig
+    <<r_bytes::binary-size(^coord_size), s_bytes::binary-size(^coord_size)>> = raw_sig
     r = :binary.decode_unsigned(r_bytes)
     s = :binary.decode_unsigned(s_bytes)
     r_der = der_encode_integer(r)
@@ -344,14 +344,14 @@ defmodule ExOpcua.Security.Crypto do
     client_prk = hkdf_extract(hash, client_salt, shared_secret)
     client_material = hkdf_expand(hash, client_prk, client_salt, total)
 
-    <<c_sig::binary-size(sig_bytes), c_enc::binary-size(enc_bytes), c_iv::binary-size(iv_bytes)>> =
+    <<c_sig::binary-size(^sig_bytes), c_enc::binary-size(^enc_bytes), c_iv::binary-size(^iv_bytes)>> =
       client_material
 
     # Step 2 & 3: Extract + Expand for server keys
     server_prk = hkdf_extract(hash, server_salt, shared_secret)
     server_material = hkdf_expand(hash, server_prk, server_salt, total)
 
-    <<s_sig::binary-size(sig_bytes), s_enc::binary-size(enc_bytes), s_iv::binary-size(iv_bytes)>> =
+    <<s_sig::binary-size(^sig_bytes), s_enc::binary-size(^enc_bytes), s_iv::binary-size(^iv_bytes)>> =
       server_material
 
     %{

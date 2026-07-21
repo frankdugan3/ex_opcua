@@ -24,6 +24,7 @@ defmodule ExOpcua.Server.Services.Attribute do
   @attr_value 13
   @attr_data_type 14
   @attr_value_rank 15
+  @attr_array_dimensions 16
   @attr_access_level 17
   @attr_user_access_level 18
   @attr_minimum_sampling_interval 19
@@ -120,8 +121,46 @@ defmodule ExOpcua.Server.Services.Attribute do
   end
 
   defp read_node_attribute(node, attr_id, index_range) do
-    with {:ok, value} <- get_node_attribute(node, attr_id) do
-      apply_index_range_read(value, index_range)
+    with {:ok, value} <- get_node_attribute(node, attr_id),
+         {:ok, value} <- apply_index_range_read(value, index_range) do
+      {:ok, wrap_attribute_value(attr_id, value)}
+    end
+  end
+
+  # Attribute values travel inside Variants (Part 4, §5.10.2). The Value
+  # attribute already stores a %Variant{}; every other attribute stores a
+  # raw value and is wrapped here with its spec-defined built-in type.
+  @attribute_variant_types %{
+    @attr_node_id => :node_id,
+    @attr_node_class => :int32,
+    @attr_browse_name => :qualified_name,
+    @attr_display_name => :localized_text,
+    @attr_description => :localized_text,
+    @attr_write_mask => :uint32,
+    @attr_user_write_mask => :uint32,
+    @attr_is_abstract => :boolean,
+    @attr_symmetric => :boolean,
+    @attr_inverse_name => :localized_text,
+    @attr_data_type => :node_id,
+    @attr_value_rank => :int32,
+    @attr_array_dimensions => :uint32,
+    @attr_access_level => :byte,
+    @attr_user_access_level => :byte,
+    @attr_access_level_ex => :uint32,
+    @attr_minimum_sampling_interval => :double,
+    @attr_historizing => :boolean,
+    @attr_executable => :boolean,
+    @attr_user_executable => :boolean
+  }
+
+  defp wrap_attribute_value(@attr_value, value), do: value
+  defp wrap_attribute_value(_attr_id, %Variant{} = value), do: value
+  defp wrap_attribute_value(_attr_id, nil), do: nil
+
+  defp wrap_attribute_value(attr_id, value) do
+    case Map.fetch(@attribute_variant_types, attr_id) do
+      {:ok, type} -> %Variant{type: type, value: value}
+      :error -> value
     end
   end
 
@@ -201,6 +240,13 @@ defmodule ExOpcua.Server.Services.Attribute do
   defp get_node_attribute(node, @attr_value_rank) do
     case node.attrs do
       %{value_rank: val} -> {:ok, val}
+      _ -> {:error, @bad_attribute_id_invalid}
+    end
+  end
+
+  defp get_node_attribute(node, @attr_array_dimensions) do
+    case node.attrs do
+      %{array_dimensions: val} when is_list(val) -> {:ok, val}
       _ -> {:error, @bad_attribute_id_invalid}
     end
   end

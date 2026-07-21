@@ -160,14 +160,14 @@ defmodule ExOpcua.Encoding.Complex do
 
   defp decode_ext_body(<<0x01, len::little-signed-32, rest::binary>>) when len >= 0 do
     case rest do
-      <<body::binary-size(len), remaining::binary>> -> {:ok, :binary, body, remaining}
+      <<body::binary-size(^len), remaining::binary>> -> {:ok, :binary, body, remaining}
       _ -> {:error, :insufficient_data}
     end
   end
 
   defp decode_ext_body(<<0x02, len::little-signed-32, rest::binary>>) when len >= 0 do
     case rest do
-      <<body::binary-size(len), remaining::binary>> -> {:ok, :xml, body, remaining}
+      <<body::binary-size(^len), remaining::binary>> -> {:ok, :xml, body, remaining}
       _ -> {:error, :insufficient_data}
     end
   end

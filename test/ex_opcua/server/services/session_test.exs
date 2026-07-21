@@ -334,7 +334,7 @@ defmodule ExOpcua.Server.Services.SessionTest do
       assert byte_size(response.server_signature.signature) > 0
 
       # Algorithm must match the security policy
-      assert response.server_signature.algorithm != nil
+      assert byte_size(response.server_signature.algorithm) > 0
 
       # Verify the signature: signed data is clientCertificate || clientNonce
       signed_data = client_cert <> client_nonce

@@ -77,7 +77,9 @@ defmodule ExOpcua.Client.Client do
     max_message_size: 0,
     assembler: Chunk.Assembler.new(),
     reconnect_attempts: 0,
-    auto_reconnect: false
+    auto_reconnect: false,
+    create_session?: true,
+    application_uri: nil
   ]
 
   # --- Public API ---
@@ -92,9 +94,24 @@ defmodule ExOpcua.Client.Client do
     - `{:username, user, password}` — username/password token
     - `{:x509, cert_der, private_key_der}` — X.509 certificate token
   - `:auto_reconnect` — automatically reconnect on disconnect (default: false)
+  - `:connect_host` / `:connect_port` — TCP dial address when it differs from
+    the endpoint URL (SSH tunnels, port forwards). The Hello message and
+    session requests still carry `endpoint_url`, which strict servers
+    validate against the endpoints they serve.
+  - `:session` — set `false` for a discovery-only connection: the client
+    stops after the secure channel opens, without creating a session.
+    Channel-level services like `get_endpoints/2` work; session services
+    don't. Use this to fetch the server certificate and security posture
+    needed for a subsequent secure connect (default: true).
+  - `:application_uri` — ApplicationUri sent in the session's client
+    description. Defaults to the client certificate's SAN URI when a
+    certificate is provided (servers verify they match), else
+    "urn:ex_opcua:client".
   """
   def connect(endpoint_url, opts \\ []) do
-    {host, port} = parse_endpoint_url(endpoint_url)
+    {parsed_host, parsed_port} = parse_endpoint_url(endpoint_url)
+    host = Keyword.get(opts, :connect_host, parsed_host)
+    port = Keyword.get(opts, :connect_port, parsed_port)
     security_policy = Keyword.get(opts, :security_policy, :none)
     user_identity = Keyword.get(opts, :user_identity, :anonymous)
     auto_reconnect = Keyword.get(opts, :auto_reconnect, false)
@@ -117,19 +134,17 @@ defmodule ExOpcua.Client.Client do
       policy: policy,
       client_certificate: client_cert,
       client_private_key: client_key_parsed,
-      server_certificate: Keyword.get(opts, :server_certificate)
+      server_certificate: Keyword.get(opts, :server_certificate),
+      create_session?: Keyword.get(opts, :session, true),
+      application_uri: Keyword.get(opts, :application_uri)
     }
 
-    case :gen_statem.start_link(__MODULE__, data, []) do
+    # Started unlinked, linked only after the handshake succeeds: a server
+    # that drops the connection mid-handshake must surface as an {:error, _}
+    # return, not as an exit signal into the caller.
+    case :gen_statem.start(__MODULE__, data, []) do
       {:ok, pid} ->
-        case :gen_statem.call(pid, :await_ready, @handshake_timeout * 3 + @connect_timeout) do
-          :ok ->
-            {:ok, pid}
-
-          {:error, _} = err ->
-            catch_stop(pid)
-            err
-        end
+        await_ready(pid)
 
       {:error, {:shutdown, reason}} ->
         {:error, reason}
@@ -138,6 +153,29 @@ defmodule ExOpcua.Client.Client do
         err
     end
   end
+
+  # The connection process can die mid-handshake (e.g. the server closes the
+  # socket); the awaiting call then exits with the process's exit reason.
+  # Surface that as an error return — connect/2 never exits the caller.
+  defp await_ready(pid) do
+    case :gen_statem.call(pid, :await_ready, @handshake_timeout * 3 + @connect_timeout) do
+      :ok ->
+        Process.link(pid)
+        {:ok, pid}
+
+      {:error, _} = err ->
+        catch_stop(pid)
+        err
+    end
+  catch
+    :exit, {reason, _call} ->
+      catch_stop(pid)
+      {:error, unwrap_exit_reason(reason)}
+  end
+
+  defp unwrap_exit_reason({:shutdown, reason}), do: reason
+  defp unwrap_exit_reason(:shutdown), do: :shutdown
+  defp unwrap_exit_reason(reason), do: reason
 
   def state(client) do
     :gen_statem.call(client, :get_state)
@@ -235,6 +273,48 @@ defmodule ExOpcua.Client.Client do
     case send_request(client, request, timeout) do
       {:ok, %G.BrowseResponse{results: results}} ->
         interpret_browse_results(results)
+
+      {:error, _} = err ->
+        err
+    end
+  end
+
+  @doc """
+  Browse many nodes in a single Browse request (one round trip).
+
+  Takes the same options as `browse/3`. Returns `{:ok, results}` with one
+  raw `BrowseResult` per node in input order — callers handle per-node
+  status codes and continuation points themselves.
+  """
+  def browse_many(client, node_ids, opts \\ []) when is_list(node_ids) do
+    timeout = Keyword.get(opts, :timeout, @request_timeout)
+
+    nodes_to_browse =
+      Enum.map(node_ids, fn node_id ->
+        %G.BrowseDescription{
+          node_id: node_id,
+          browse_direction: Keyword.get(opts, :direction, 0),
+          reference_type_id: Keyword.get(opts, :reference_type, %NodeId{namespace: 0, type: :numeric, value: 33}),
+          include_subtypes: Keyword.get(opts, :include_subtypes, true),
+          node_class_mask: Keyword.get(opts, :node_class_mask, 0),
+          result_mask: Keyword.get(opts, :result_mask, 63)
+        }
+      end)
+
+    request = %G.BrowseRequest{
+      request_header: Helpers.request_header(),
+      view: %G.ViewDescription{
+        view_id: %NodeId{},
+        timestamp: nil,
+        view_version: 0
+      },
+      requested_max_references_per_node: Keyword.get(opts, :max_references, 0),
+      nodes_to_browse: nodes_to_browse
+    }
+
+    case send_request(client, request, timeout) do
+      {:ok, %G.BrowseResponse{results: results}} ->
+        {:ok, results || []}
 
       {:error, _} = err ->
         err
@@ -567,7 +647,16 @@ defmodule ExOpcua.Client.Client do
   end
 
   defp send_request(client, request, timeout) do
-    :gen_statem.call(client, {:send_request, request}, timeout)
+    # A ServiceFault is an error for every service — translating it here
+    # spares each caller from case-clausing on it (e.g. Bad_ResponseTooLarge
+    # or Bad_TooManyOperations faults on large Browse requests).
+    case :gen_statem.call(client, {:send_request, request}, timeout) do
+      {:ok, %G.ServiceFault{response_header: %{service_result: sc}}} ->
+        {:error, {:service_fault, sc}}
+
+      other ->
+        other
+    end
   end
 
   # --- gen_statem callbacks ---
@@ -736,9 +825,20 @@ defmodule ExOpcua.Client.Client do
 
   # --- :secure_channel_open ---
 
+  def secure_channel_open(:enter, _old, %{create_session?: false}) do
+    # Discovery-only connection (session: false): channel-level services
+    # work without a session, so go straight to serving requests.
+    send(self(), :skip_session)
+    :keep_state_and_data
+  end
+
   def secure_channel_open(:enter, _old, _data) do
     send(self(), :create_session)
     :keep_state_and_data
+  end
+
+  def secure_channel_open(:info, :skip_session, data) do
+    {:next_state, :session_active, data}
   end
 
   def secure_channel_open(:info, :create_session, data) do
@@ -747,7 +847,7 @@ defmodule ExOpcua.Client.Client do
     request = %G.CreateSessionRequest{
       request_header: Helpers.request_header(),
       client_description: %G.ApplicationDescription{
-        application_uri: "urn:ex_opcua:client",
+        application_uri: client_application_uri(data),
         product_uri: "urn:ex_opcua",
         application_name: {nil, "ExOpcua Client"},
         application_type: 1,
@@ -847,8 +947,15 @@ defmodule ExOpcua.Client.Client do
   def session_active(:enter, _old, data) do
     # Start keepalive timer. The postponed :await_ready call will be
     # delivered as a regular call event after this enter handler.
-    ref = Process.send_after(self(), :keepalive, @keepalive_interval)
-    data = %{data | keepalive_ref: ref}
+    # Discovery-only connections (session: false) have no session to keep
+    # alive; the channel token still renews.
+    data =
+      if data.session_id do
+        %{data | keepalive_ref: Process.send_after(self(), :keepalive, @keepalive_interval)}
+      else
+        data
+      end
+
     data = schedule_token_renewal(data)
     {:keep_state, data}
   end
@@ -1075,6 +1182,10 @@ defmodule ExOpcua.Client.Client do
         {chunk, data} = decrypt_and_track_sequence(chunk, data)
         process_assembled_chunk(data, chunk, current_state, acc_actions)
 
+      {:error, :insufficient_data} ->
+        # A partial chunk is still streaming in — wait for more TCP data.
+        keep_state_with_actions(data, acc_actions)
+
       {:error, reason} ->
         if byte_size(data.buffer) > 0 and not Policy.none?(data.policy) do
           require Logger
@@ -1289,6 +1400,9 @@ defmodule ExOpcua.Client.Client do
         }
 
         {:next_state, :activating_session, data}
+
+      {:ok, %G.ServiceFault{response_header: %{service_result: sc}}, _rest} ->
+        {:stop, {:shutdown, {:create_session_error, sc}}}
 
       {:error, reason} ->
         {:stop, {:shutdown, {:create_session_error, reason}}}
@@ -1511,7 +1625,8 @@ defmodule ExOpcua.Client.Client do
     {seq_num, data} = next_sequence_number(data)
 
     request = %G.CloseSecureChannelRequest{
-      request_header: Helpers.request_header(auth_token: data.auth_token)
+      # Null token when no session exists (discovery-only connections).
+      request_header: Helpers.request_header(auth_token: data.auth_token || %NodeId{})
     }
 
     {:ok, body} = Service.encode_request(request)
@@ -1691,6 +1806,21 @@ defmodule ExOpcua.Client.Client do
   end
 
   defp server_public_key_from_chunk(_), do: nil
+
+  # Servers verify that the ApplicationUri in the session's client
+  # description matches the client certificate's SAN URI
+  # (Bad_CertificateUriInvalid otherwise) — so when a certificate is
+  # present, derive the URI from it unless explicitly overridden.
+  defp client_application_uri(%{application_uri: uri}) when is_binary(uri), do: uri
+
+  defp client_application_uri(%{client_certificate: cert}) when is_binary(cert) do
+    case Certificate.application_uri(cert) do
+      {:ok, uri} -> uri
+      _ -> "urn:ex_opcua:client"
+    end
+  end
+
+  defp client_application_uri(_data), do: "urn:ex_opcua:client"
 
   defp resolve_client_credentials(policy, opts, host) do
     cond do

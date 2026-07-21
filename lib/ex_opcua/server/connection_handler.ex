@@ -482,7 +482,6 @@ defmodule ExOpcua.Server.ConnectionHandler do
   # --- Security: incoming verify/decrypt, outgoing sign/encrypt ---
 
   defp maybe_verify_incoming(chunk, %{security_policy: nil}), do: chunk
-  defp maybe_verify_incoming(chunk, %{security_policy: policy}) when policy == nil, do: chunk
 
   defp maybe_verify_incoming(%{security_header: %SymmetricSecurityHeader{}} = chunk, state) do
     policy = state.security_policy

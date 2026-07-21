@@ -107,7 +107,7 @@ defmodule ExOpcua.Protocol.Transport do
 
   def decode(<<"HEL", _reserved::8, size::little-32, rest::binary>>) when byte_size(rest) >= size - 8 do
     body_size = size - 8
-    <<body::binary-size(body_size), remainder::binary>> = rest
+    <<body::binary-size(^body_size), remainder::binary>> = rest
 
     with {:ok, protocol_version, body} <- Binary.decode_uint32(body),
          {:ok, receive_buffer_size, body} <- Binary.decode_uint32(body),
@@ -130,7 +130,7 @@ defmodule ExOpcua.Protocol.Transport do
 
   def decode(<<"ACK", _reserved::8, size::little-32, rest::binary>>) when byte_size(rest) >= size - 8 do
     body_size = size - 8
-    <<body::binary-size(body_size), remainder::binary>> = rest
+    <<body::binary-size(^body_size), remainder::binary>> = rest
 
     with {:ok, protocol_version, body} <- Binary.decode_uint32(body),
          {:ok, receive_buffer_size, body} <- Binary.decode_uint32(body),
@@ -150,7 +150,7 @@ defmodule ExOpcua.Protocol.Transport do
 
   def decode(<<"ERR", _reserved::8, size::little-32, rest::binary>>) when byte_size(rest) >= size - 8 do
     body_size = size - 8
-    <<body::binary-size(body_size), remainder::binary>> = rest
+    <<body::binary-size(^body_size), remainder::binary>> = rest
 
     with {:ok, error, body} <- Binary.decode_uint32(body),
          {:ok, reason, _body} <- Binary.decode_string(body) do
@@ -160,7 +160,7 @@ defmodule ExOpcua.Protocol.Transport do
 
   def decode(<<"RHE", _reserved::8, size::little-32, rest::binary>>) when byte_size(rest) >= size - 8 do
     body_size = size - 8
-    <<body::binary-size(body_size), remainder::binary>> = rest
+    <<body::binary-size(^body_size), remainder::binary>> = rest
 
     with {:ok, server_uri, body} <- Binary.decode_string(body),
          {:ok, endpoint_url, _body} <- Binary.decode_string(body) do

@@ -547,13 +547,13 @@ defmodule ExOpcua.Security.SecureChannel do
   end
 
   defp rsa_encrypt_blocks(algo, public_key, plaintext, block_size) do
-    for <<block::binary-size(block_size) <- plaintext>>, into: <<>> do
+    for <<block::binary-size(^block_size) <- plaintext>>, into: <<>> do
       Crypto.rsa_encrypt(algo, public_key, block)
     end
   end
 
   defp rsa_decrypt_blocks(algo, private_key, ciphertext, cipher_block_size) do
-    for <<block::binary-size(cipher_block_size) <- ciphertext>>, into: <<>> do
+    for <<block::binary-size(^cipher_block_size) <- ciphertext>>, into: <<>> do
       Crypto.rsa_decrypt(algo, private_key, block)
     end
   end

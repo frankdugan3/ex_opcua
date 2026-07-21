@@ -119,6 +119,51 @@ defmodule ExOpcua.IntegrationTest do
       Client.disconnect(client)
     end
 
+    test "dials :connect_host/:connect_port while the Hello carries the endpoint URL", %{
+      port: port
+    } do
+      # Tunnel scenario: the endpoint URL names the (unresolvable) server
+      # address; the TCP dial address is supplied separately.
+      {:ok, client} =
+        Client.connect("opc.tcp://server.behind.tunnel.invalid:4840",
+          security_policy: :none,
+          connect_host: "localhost",
+          connect_port: port
+        )
+
+      assert {:ok, :session_active} = Client.state(client)
+      Client.disconnect(client)
+    end
+
+    test "session: false gives a discovery-only connection serving get_endpoints", %{url: url} do
+      {:ok, client} = Client.connect(url, security_policy: :none, session: false)
+
+      assert {:ok, endpoints} = Client.get_endpoints(client)
+      assert endpoints != []
+
+      # Disconnect must CLO cleanly with a null auth token (no session) —
+      # not crash the connection process encoding a nil NodeId.
+      ref = Process.monitor(client)
+      Client.disconnect(client)
+      assert_receive {:DOWN, ^ref, :process, _, reason}, 5_000
+      assert reason == :normal
+    end
+
+    test "browse_many browses several nodes in one request", %{url: url} do
+      {:ok, client} = Client.connect(url, security_policy: :none)
+
+      root = %NodeId{namespace: 0, type: :numeric, value: 84}
+      objects = %NodeId{namespace: 0, type: :numeric, value: 85}
+
+      assert {:ok, [root_result, objects_result]} = Client.browse_many(client, [root, objects])
+
+      assert %G.BrowseResult{status_code: 0} = root_result
+      assert %G.BrowseResult{status_code: 0} = objects_result
+      assert root_result.references != []
+
+      Client.disconnect(client)
+    end
+
     test "multiple clients can connect simultaneously", %{url: url} do
       {:ok, c1} = Client.connect(url, security_policy: :none)
       {:ok, c2} = Client.connect(url, security_policy: :none)

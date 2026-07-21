@@ -131,7 +131,7 @@ defmodule ExOpcua.Encoding.Binary do
 
   def decode_string(<<len::little-signed-32, rest::binary>>) when len >= 0 do
     case rest do
-      <<str::binary-size(len), remaining::binary>> -> {:ok, str, remaining}
+      <<str::binary-size(^len), remaining::binary>> -> {:ok, str, remaining}
       _ -> {:error, :insufficient_data}
     end
   end
@@ -245,7 +245,7 @@ defmodule ExOpcua.Encoding.Binary do
 
   def decode_byte_string(<<len::little-signed-32, rest::binary>>) when len >= 0 do
     case rest do
-      <<bytes::binary-size(len), remaining::binary>> -> {:ok, bytes, remaining}
+      <<bytes::binary-size(^len), remaining::binary>> -> {:ok, bytes, remaining}
       _ -> {:error, :insufficient_data}
     end
   end

@@ -8,7 +8,7 @@ defmodule ExOpcua.MixProject do
       elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
-      xref: [exclude: [:xmerl_scan, :xmerl_xpath, :public_key, :crypto]]
+      elixirc_options: [no_warn_undefined: [:xmerl_scan, :xmerl_xpath, :public_key, :crypto]]
     ]
   end
 

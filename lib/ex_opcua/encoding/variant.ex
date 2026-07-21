@@ -170,7 +170,8 @@ defmodule ExOpcua.Encoding.Variant do
   defp encode_value(:extension_object, val), do: Complex.encode_extension_object(val)
   defp encode_value(:data_value, val), do: encode_data_value(val)
   defp encode_value(:variant, val), do: encode_variant(val)
-  defp encode_value(:diagnostic_info, val), do: Complex.encode_diagnostic_info(val)
+  # Note: :diagnostic_info is forbidden in Variants (Part 6, §5.1.9) and is
+  # rejected in encode_variant/1 before reaching here, so no clause is needed.
 
   defp decode_value(:boolean, data), do: Binary.decode_boolean(data)
   defp decode_value(:sbyte, data), do: Binary.decode_sbyte(data)

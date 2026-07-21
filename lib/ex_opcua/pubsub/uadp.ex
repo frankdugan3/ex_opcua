@@ -381,7 +381,7 @@ defmodule ExOpcua.PubSub.UADP do
   defp decode_dataset_messages_with_sizes(rest, [], acc), do: {Enum.reverse(acc), rest}
 
   defp decode_dataset_messages_with_sizes(rest, [size | sizes], acc) do
-    <<msg_bin::binary-size(size), rest::binary>> = rest
+    <<msg_bin::binary-size(^size), rest::binary>> = rest
     {:ok, msg, _padding} = decode_dataset_message(msg_bin)
     decode_dataset_messages_with_sizes(rest, sizes, [msg | acc])
   end

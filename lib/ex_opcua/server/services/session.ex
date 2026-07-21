@@ -327,7 +327,7 @@ defmodule ExOpcua.Server.Services.Session do
         # Plaintext = Length(4 bytes LE) + Password + ServerNonce
         <<total_len::little-32, rest::binary>> = plaintext
         password_len = total_len - byte_size(server_nonce || <<>>)
-        <<password::binary-size(password_len), _nonce::binary>> = rest
+        <<password::binary-size(^password_len), _nonce::binary>> = rest
         password
       rescue
         _ -> encrypted_data

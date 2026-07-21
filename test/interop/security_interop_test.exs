@@ -760,7 +760,7 @@ defmodule ExOpcua.Interop.SecurityVsOpen62541Test do
         {:ok, info} = Certificate.parse(cert)
         assert info.subject_common_name != nil
         assert info.public_key != nil
-        assert info.otp_certificate != nil
+        assert match?({:OTPCertificate, _, _, _}, info.otp_certificate)
 
         # Thumbprint
         thumbprint = Certificate.thumbprint(cert)

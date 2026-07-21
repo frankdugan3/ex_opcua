@@ -80,22 +80,30 @@ defmodule ExOpcua.Server.Services.AttributeTest do
       response = Attribute.read(request, context)
 
       assert %G.ReadResponse{results: [%DataValue{value: value, status: 0}]} = response
-      # variable node class = 2
-      assert value == 2
+      # variable node class = 2, wrapped for wire encoding
+      assert value == %Variant{type: :int32, value: 2}
     end
 
     test "read browse name", %{context: context} do
       request = read_request(@var_nid, 3)
       response = Attribute.read(request, context)
 
-      assert %G.ReadResponse{results: [%DataValue{value: {0, "TestVar"}, status: 0}]} = response
+      assert %G.ReadResponse{
+               results: [
+                 %DataValue{value: %Variant{type: :qualified_name, value: {0, "TestVar"}}, status: 0}
+               ]
+             } = response
     end
 
     test "read display name", %{context: context} do
       request = read_request(@var_nid, 4)
       response = Attribute.read(request, context)
 
-      assert %G.ReadResponse{results: [%DataValue{value: {nil, "TestVar"}, status: 0}]} = response
+      assert %G.ReadResponse{
+               results: [
+                 %DataValue{value: %Variant{type: :localized_text, value: {nil, "TestVar"}}, status: 0}
+               ]
+             } = response
     end
 
     test "read nonexistent node", %{context: context} do
@@ -116,7 +124,9 @@ defmodule ExOpcua.Server.Services.AttributeTest do
       request = read_request(@root_nid, 2)
       response = Attribute.read(request, context)
 
-      assert %G.ReadResponse{results: [%DataValue{value: 1, status: 0}]} = response
+      assert %G.ReadResponse{
+               results: [%DataValue{value: %Variant{type: :int32, value: 1}, status: 0}]
+             } = response
     end
 
     test "SV14: timestampsToReturn=0 (Source) returns only source_timestamp", %{
@@ -198,7 +208,11 @@ defmodule ExOpcua.Server.Services.AttributeTest do
       request = read_request(@root_nid, 4)
       response = Attribute.read(request, context)
 
-      assert %G.ReadResponse{results: [%DataValue{value: {nil, "Root"}, status: 0}]} = response
+      assert %G.ReadResponse{
+               results: [
+                 %DataValue{value: %Variant{type: :localized_text, value: {nil, "Root"}}, status: 0}
+               ]
+             } = response
     end
   end
 
@@ -292,12 +306,18 @@ defmodule ExOpcua.Server.Services.AttributeTest do
       # Read accessLevel (attribute 17) — should return 3
       request_al = read_request(diff_nid, 17)
       response_al = Attribute.read(request_al, context)
-      assert %G.ReadResponse{results: [%DataValue{value: 3, status: 0}]} = response_al
+
+      assert %G.ReadResponse{
+               results: [%DataValue{value: %Variant{type: :byte, value: 3}, status: 0}]
+             } = response_al
 
       # Read userAccessLevel (attribute 18) — should return 1, not 3
       request_ual = read_request(diff_nid, 18)
       response_ual = Attribute.read(request_ual, context)
-      assert %G.ReadResponse{results: [%DataValue{value: 1, status: 0}]} = response_ual
+
+      assert %G.ReadResponse{
+               results: [%DataValue{value: %Variant{type: :byte, value: 1}, status: 0}]
+             } = response_ual
     end
   end
 
@@ -320,7 +340,9 @@ defmodule ExOpcua.Server.Services.AttributeTest do
       request = read_request(nid, 27)
       response = Attribute.read(request, context)
 
-      assert %G.ReadResponse{results: [%DataValue{value: 0x0103, status: 0}]} = response
+      assert %G.ReadResponse{
+               results: [%DataValue{value: %Variant{type: :uint32, value: 0x0103}, status: 0}]
+             } = response
     end
 
     test "AccessLevelEx defaults to access_level when not explicitly set", %{context: context} do
@@ -328,7 +350,9 @@ defmodule ExOpcua.Server.Services.AttributeTest do
       request = read_request(@var_nid, 27)
       response = Attribute.read(request, context)
 
-      assert %G.ReadResponse{results: [%DataValue{value: 3, status: 0}]} = response
+      assert %G.ReadResponse{
+               results: [%DataValue{value: %Variant{type: :uint32, value: 3}, status: 0}]
+             } = response
     end
   end
 

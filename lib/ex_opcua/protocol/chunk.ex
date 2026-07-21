@@ -152,7 +152,7 @@ defmodule ExOpcua.Protocol.Chunk do
       body_size = header.message_size - 12
 
       if byte_size(rest) >= body_size do
-        <<body_data::binary-size(body_size), remainder::binary>> = rest
+        <<body_data::binary-size(^body_size), remainder::binary>> = rest
         decode_chunk_body(header, body_data, remainder)
       else
         {:error, :insufficient_data}
@@ -304,7 +304,7 @@ defmodule ExOpcua.Protocol.Chunk do
   end
 
   defp split_binary(binary, chunk_size, acc) do
-    <<part::binary-size(chunk_size), rest::binary>> = binary
+    <<part::binary-size(^chunk_size), rest::binary>> = binary
     split_binary(rest, chunk_size, [part | acc])
   end
 
